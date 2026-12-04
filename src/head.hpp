@@ -1,9 +1,17 @@
 #include <Geode/Geode.hpp>
-#include <Geode/binding/GameManager.hpp>
 
 using namespace geode::prelude;
 
 const auto gm = GameManager::sharedState();
+
+// for CV button use
+std::string dumpButtonConfig(UIButtonConfig const &config);
+bool loadButtonConfig(UIButtonConfig &config, std::string const &raw);
+
+class PauseLayer;
+
+// where is PauseLayer::get()?
+PauseLayer* findPauseLayer();
 
 // single value signal
 // using unique index system
@@ -18,7 +26,7 @@ struct PosSignal : public Event<PosSignal, bool(int, CCPoint)> {
 };
 
 // a menu bundle to set position in two inputs
-class PosInputBundle : public CCMenu, public TextInputDelegate {
+class PosInputBundle : public CCMenu {
 protected:
     // labels
     CCLabelBMFont* m_labelX, * m_labelY;
@@ -28,14 +36,12 @@ protected:
     ListenerHandle m_radio;
     // init
     bool init() override;
-    // text input callback
-    void textChanged(CCTextInputNode* input) override;
 public:
     // direct set its value
     void setValue(const CCPoint &pos);
     void setEnabled2(bool enabled) {
-        m_inputX->setEnabled(enabled);
-        m_inputY->setEnabled(enabled);
+        this->m_inputX->setEnabled(enabled);
+        this->m_inputY->setEnabled(enabled);
     }
     // create it
     static PosInputBundle* create() {
@@ -50,7 +56,7 @@ public:
 };
 
 // a bundle that contains a positive value
-class InputSliderBundle : public CCMenu, public TextInputDelegate {
+class InputSliderBundle : public CCMenu {
 protected:
     // range
     float min, max;
@@ -66,8 +72,6 @@ protected:
     ListenerHandle m_radio;
     // init
     bool init(const char* title, float min, float max, int accu);
-    // inputer
-    void textChanged(CCTextInputNode* input) override;
     // slider
     void onSlider(CCObject* sender);
 public:
@@ -161,9 +165,11 @@ protected:
     void ccTouchMoved(CCTouch* touch, CCEvent* event) override;
     // snap or not
     void ccTouchEnded(CCTouch* touch, CCEvent* event) override;
+    // update a node with animated transforms, only used by updateState(tag)
+    void updateState(GJUINode* node, const UIButtonConfig &config, float d = 0);
 public:
-    // get current modified tag (zero for single mode)
-    int getCurrent();
+    // get the tag of the node being edited (zero for single mode)
+    int getCurrentTag();
     // switch between single mode and dual mode
     void switchDual();
     // get target node as GJUINode class
@@ -172,7 +178,6 @@ public:
     void helpTransition(bool in) override;
     // update the state of a node
     void updateState(int tag, const UIButtonConfig &config, float d = 0);
-    void updateState(GJUINode* node, const UIButtonConfig &config, float d = 0);
     // set position of target node with action
     void placeNode(int tag, const CCPoint& pos, float d = 0);
     void placeNode(GJUINode* node, const CCPoint& pos, float d = 0);
@@ -186,6 +191,7 @@ public:
     void radiusNode(int tag, float r, float d = 0);
     void radiusNode(GJUINode* node, float r, float d = 0);
     // create it
+    // @param preview if this frame is shown as preview
     static PlatformPreviewFrame* create(bool preview) {
         auto node = new PlatformPreviewFrame();
         if (node && node->init(preview)) {
@@ -206,7 +212,7 @@ protected:
     // really has data or is empty
     bool real = true;
     // raw string of this config
-    gd::string* raw;
+    std::string* raw;
     // screen size
     const CCSize size = CCDirector::sharedDirector()->getWinSize();
     // bg
@@ -221,7 +227,7 @@ protected:
     ListenerHandle m_radio, m_radioSlot;
     // init
     bool init(int nametag);
-    // parse 
+    // parse
     void parseSingleBtn(UIButtonConfig &config, std::string raw);
     // dump
     std::string dumpSingleBtn(UIButtonConfig const &config);

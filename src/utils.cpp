@@ -1,40 +1,60 @@
 #include "head.hpp"
 #include <Geode/ui/TextInput.hpp>
+#include <Geode/binding/PauseLayer.hpp>
+#include <Geode/cocos/sprite_nodes/CCSpriteFrameCache.h>
 #include <regex>
 
+static PauseLayer* findPauseLayerIn(CCNode* root) {
+    if (!root)
+        return nullptr;
+    for (auto child : CCArrayExt<CCNode*>(root->getChildren())) {
+        if (!child)
+            continue;
+        if (auto pause = typeinfo_cast<PauseLayer*>(child))
+            return pause;
+        if (auto pause = findPauseLayerIn(child))
+            return pause;
+    }
+    return nullptr;
+}
+
+PauseLayer* findPauseLayer() {
+    // the pause layer always hangs off the running scene
+    return findPauseLayerIn(CCScene::get());
+}
+
 bool PosInputBundle::init() {
-    if (!CCMenu::init())
+    if (!this->CCMenu::init())
         return false;
 
     this->setContentSize(ccp(0.f, 0.f));
     auto color = Mod::get()->getSettingValue<ccColor3B>("ui-color");
 
     this->m_labelX = CCLabelBMFont::create("X = ", "chatFont.fnt");
-    m_labelX->setPosition(ccp(-150.f, 0.f));
-    m_labelX->setColor(color);
-    this->addChild(m_labelX);
+    this->m_labelX->setPosition(ccp(-150.f, 0.f));
+    this->m_labelX->setColor(color);
+    this->addChild(this->m_labelX);
 
     this->m_inputX = TextInput::create(60, "X Pos");
-    m_inputX->setFilter("-0123456789.");
-    m_inputX->setPosition(ccp(-90.f, 0.f));
-    m_inputX->getInputNode()->setTag(114);
-    m_inputX->setDelegate(this);
-    this->addChild(m_inputX);
+    this->m_inputX->setFilter("-0123456789.");
+    this->m_inputX->setPosition(ccp(-90.f, 0.f));
+    this->m_inputX->setCallback([] (std::string const& str) {
+        Signal().send(114, numFromString<float>(str).unwrapOrDefault());
+    });
+    this->addChild(this->m_inputX);
 
     this->m_labelY = CCLabelBMFont::create("Y = ", "chatFont.fnt");
-    m_labelY->setPosition(ccp(60.f, 0.f));
-    m_labelY->setColor(color);
-    this->addChild(m_labelY);
+    this->m_labelY->setPosition(ccp(60.f, 0.f));
+    this->m_labelY->setColor(color);
+    this->addChild(this->m_labelY);
 
     this->m_inputY = TextInput::create(60, "Y Pos");
-    m_inputY->setFilter("-0123456789.");
-    m_inputY->setPosition(ccp(120.f, 0.f));
-    m_inputY->getInputNode()->setTag(514);
-    m_inputY->setDelegate(this);
-    this->addChild(m_inputY);
-    
-    if (Mod::get()->getSettingValue<bool>("dont-crash"))
-        return true;
+    this->m_inputY->setFilter("-0123456789.");
+    this->m_inputY->setPosition(ccp(120.f, 0.f));
+    this->m_inputY->setCallback([] (std::string const& str) {
+        Signal().send(514, numFromString<float>(str).unwrapOrDefault());
+    });
+    this->addChild(this->m_inputY);
 
     this->m_radio = SettingChangedEventV3(Mod::get(), "ui-color").listen([this] (std::shared_ptr<SettingV3> setting) -> ListenerResult {
         auto color = Mod::get()->getSettingValue<ccColor3B>("ui-color");
@@ -46,22 +66,16 @@ bool PosInputBundle::init() {
     return true;
 }
 
-void PosInputBundle::textChanged(CCTextInputNode* input) {
-    std::string str = input->getString();
-    Signal().send(input->getTag(), numFromString<float>(str).unwrapOrDefault());
-}
-
-
 void PosInputBundle::setValue(const CCPoint &pos) {
     this->m_inputX->setString(numToString<float>(pos.x, 2));
     this->m_inputY->setString(numToString<float>(pos.y, 2));
 }
 
 bool InputSliderBundle::init(const char* title, float min, float max, int accu) {
-    if (!CCMenu::init())
+    if (!this->CCMenu::init())
         return false;
 
-    this->min = min;    
+    this->min = min;
     this->max = max;
     this->accu = accu;
     // only opacity value does not accept overflow value
@@ -69,26 +83,28 @@ bool InputSliderBundle::init(const char* title, float min, float max, int accu) 
     this->setContentSize(ccp(0.f, 0.f));
 
     this->m_label = CCLabelBMFont::create(fmt::format("{} = ", title).c_str(), "chatFont.fnt");
-    m_label->setPosition(ccp(-100.f, 0.f));
-    m_label->setColor(Mod::get()->getSettingValue<ccColor3B>("ui-color"));
-    this->addChild(m_label);
+    this->m_label->setPosition(ccp(-100.f, 0.f));
+    this->m_label->setColor(Mod::get()->getSettingValue<ccColor3B>("ui-color"));
+    this->addChild(this->m_label);
 
     this->m_input = TextInput::create(60, "0 ~ 1");
-    m_input->setFilter("0123456789.");
-    m_input->setPosition(ccp(-30.f, 0.f));
-    m_input->setDelegate(this);
-    m_input->setID("inputer");
-    m_input->setScale(0.9);
-    this->addChild(m_input);
+    this->m_input->setFilter("0123456789.");
+    this->m_input->setPosition(ccp(-30.f, 0.f));
+    this->m_input->setID("inputer");
+    this->m_input->setScale(0.9);
+    this->m_input->setCallback([this] (std::string const& str) {
+        float val = numFromString<float>(str).unwrapOrDefault();
+        val = (val > this->max) && this->force ? this->max : (val < this->min ? this->min : val);
+        this->m_slider->setValue((val - this->min) / (this->max - this->min));
+        Signal().send(this->getTag(), val);
+    });
+    this->addChild(this->m_input);
 
     this->m_slider = Slider::create(this, menu_selector(InputSliderBundle::onSlider));
-    m_slider->setPosition(ccp(80.f, 0.f));
-    m_slider->setContentSize(ccp(0.f, 0.f));
-    m_slider->setScale(0.6f);
-    this->addChild(m_slider);
-
-    if (Mod::get()->getSettingValue<bool>("dont-crash"))
-        return true;
+    this->m_slider->setPosition(ccp(80.f, 0.f));
+    this->m_slider->setContentSize(ccp(0.f, 0.f));
+    this->m_slider->setScale(0.6f);
+    this->addChild(this->m_slider);
 
     this->m_radio = SettingChangedEventV3(Mod::get(), "ui-color").listen([this] (std::shared_ptr<SettingV3> setting) -> ListenerResult {
         auto color = Mod::get()->getSettingValue<ccColor3B>("ui-color");
@@ -99,19 +115,11 @@ bool InputSliderBundle::init(const char* title, float min, float max, int accu) 
     return true;
 }
 
-void InputSliderBundle::textChanged(CCTextInputNode* input) {
-    std::string str = input->getString();
-    float val = numFromString<float>(str).unwrapOrDefault();
-    val = (val > this->max) && this->force ? this->max : (val < this->min ? this->min : val);
-    this->m_slider->setValue((val - this->min) / (this->max - this->min));
-    Signal().send(this->getTag(), val);
-}
-
 void InputSliderBundle::onSlider(CCObject* sender) {
     float val = this->min + (this->max - this->min) * this->m_slider->getValue();
     std::string str;
-    if (accu)
-        str = numToString<float>(val, accu);
+    if (this->accu)
+        str = numToString<float>(val, this->accu);
     else
         str = numToString<int>(val);
     this->m_input->setString(str.c_str());
@@ -119,37 +127,37 @@ void InputSliderBundle::onSlider(CCObject* sender) {
 }
 
 void InputSliderBundle::setValue(float val) {
-    std::string str = numToString<float>(val, accu);
+    std::string str = numToString<float>(val, this->accu);
     this->m_input->setString(str.c_str());
     this->m_slider->setValue((val - this->min) / (this->max - this->min));
 }
 
 bool PreviewFrame::init() {
-    if (!CCLayer::init())
+    if (!this->CCLayer::init())
         return false;
 
     auto size = CCDirector::sharedDirector()->getWinSize();
     this->setContentSize(size);
     // center
-    auto center = size / 2; 
+    auto center = size / 2;
     this->setAnchorPoint(ccp(0.5, 0.5));
 
     // border
     this->m_border = CCSprite::create();
-    m_border->setPosition(center);
+    this->m_border->setPosition(center);
     //m_border->setC(center);
-    m_border->setID("border");
+    this->m_border->setID("border");
     //m_border->setOpacity(0);
     //m_border->setCascadeOpacityEnabled(true);
-    this->addChild(m_border);
+    this->addChild(this->m_border);
 
     // grid
     this->m_grid = CCSprite::create();
-    m_grid->setPosition(center);
-    m_grid->setID("grid");
+    this->m_grid->setPosition(center);
+    this->m_grid->setID("grid");
     //m_grid->setOpacity(0);
     //m_grid->setCascadeOpacityEnabled(true);
-    this->addChild(m_grid);
+    this->addChild(this->m_grid);
 
     auto color = Mod::get()->getSettingValue<ccColor3B>("ui-color");
 
@@ -162,11 +170,11 @@ bool PreviewFrame::init() {
         v->setColor(color);
         //v->setCascadeOpacityEnabled(true);
         if (x)
-            m_border->addChild(v);
+            this->m_border->addChild(v);
         else {
             v->setTag(1919);
-            m_grid->addChild(v);
-            this->vert.push_back(v);            
+            this->m_grid->addChild(v);
+            this->vert.push_back(v);
         }
     }
 
@@ -179,10 +187,10 @@ bool PreviewFrame::init() {
         h->setColor(color);
         //h->setCascadeOpacityEnabled(true);
         if (y)
-            m_border->addChild(h);
+            this->m_border->addChild(h);
         else {
             h->setTag(810);
-            m_grid->addChild(h);
+            this->m_grid->addChild(h);
             this->hori.push_back(h);
         }
     }
@@ -193,25 +201,22 @@ bool PreviewFrame::init() {
     this->setTouchEnabled(true);
     this->setTouchMode(ccTouchesMode::kCCTouchesOneByOne);
 
-    if (Mod::get()->getSettingValue<bool>("dont-crash"))
-        return true;
-
     this->m_radioHori = SettingChangedEventV3(Mod::get(), "hori-distance").listen([this] (std::shared_ptr<SettingV3> setting) -> ListenerResult {
         this->vert.clear();
         this->vert.push_back(static_cast<CCLayerColor*>(this->m_grid->getChildByTag(1919)));
         int i = 0;
-        while (i < m_grid->getChildrenCount()) {
-            auto child = m_grid->getChildByIndex(i);
+        while (i < this->m_grid->getChildrenCount()) {
+            auto child = this->m_grid->getChildByIndex(i);
             if (child->getTag() == 114)
                 child->removeFromParentAndCleanup(true);
             else
                 i ++;
         }
-        
-        for (auto child : CCArrayExt<CCNode*>(m_grid->getChildren()))
+
+        for (auto child : CCArrayExt<CCNode*>(this->m_grid->getChildren()))
             if (child->getTag() == 114)
                 child->removeFromParentAndCleanup(true);
-        
+
         this->reGridX(true);
         return ListenerResult::Propagate;
     });
@@ -220,27 +225,27 @@ bool PreviewFrame::init() {
         this->hori.clear();
         this->hori.push_back(static_cast<CCLayerColor*>(this->m_grid->getChildByTag(810)));
         int j = 0;
-        while (j < m_grid->getChildrenCount()) {
-            auto child = m_grid->getChildByIndex(j);
+        while (j < this->m_grid->getChildrenCount()) {
+            auto child = this->m_grid->getChildByIndex(j);
             if (child->getTag() == 514)
                 child->removeFromParentAndCleanup(true);
             else
                 j ++;
         }
-        
-        for (auto child : CCArrayExt<CCNode*>(m_grid->getChildren()))
+
+        for (auto child : CCArrayExt<CCNode*>(this->m_grid->getChildren()))
             if (child->getTag() == 514)
                 child->removeFromParentAndCleanup(true);
-        
+
         this->reGridY(true);
         return ListenerResult::Propagate;
     });
-    
+
     this->m_radio = SettingChangedEventV3(Mod::get(), "ui-color").listen([this] (std::shared_ptr<SettingV3> setting) -> ListenerResult {
         auto color = Mod::get()->getSettingValue<ccColor3B>("ui-color");
-        for (auto child : CCArrayExt<CCLayerColor*>(m_border->getChildren()))
+        for (auto child : CCArrayExt<CCLayerColor*>(this->m_border->getChildren()))
             child->setColor(color);
-        for (auto child : CCArrayExt<CCLayerColor*>(m_grid->getChildren()))
+        for (auto child : CCArrayExt<CCLayerColor*>(this->m_grid->getChildren()))
             child->setColor(color);
         return ListenerResult::Propagate;
     });
@@ -251,7 +256,7 @@ bool PreviewFrame::init() {
 void PreviewFrame::reGridX(bool visible) {
     auto size = CCDirector::sharedDirector()->getWinSize();
     // center
-    auto center = size / 2; 
+    auto center = size / 2;
 
     int hd = Mod::get()->getSettingValue<int64_t>("hori-distance");
     auto color = Mod::get()->getSettingValue<ccColor3B>("ui-color");
@@ -265,7 +270,7 @@ void PreviewFrame::reGridX(bool visible) {
         l->ignoreAnchorPointForPosition(false);
         l->setColor(color);
         l->setTag(114);
-        m_grid->addChild(l);
+        this->m_grid->addChild(l);
         this->vert.push_back(l);
 
         auto r = CCLayerColor::create(ccc4(255, 255, 255, visible * 255));
@@ -274,7 +279,7 @@ void PreviewFrame::reGridX(bool visible) {
         r->ignoreAnchorPointForPosition(false);
         r->setColor(color);
         r->setTag(114);
-        m_grid->addChild(r);
+        this->m_grid->addChild(r);
         this->vert.push_back(r);
     }
 }
@@ -282,7 +287,7 @@ void PreviewFrame::reGridX(bool visible) {
 void PreviewFrame::reGridY(bool visible) {
     auto size = CCDirector::sharedDirector()->getWinSize();
     // center
-    auto center = size / 2; 
+    auto center = size / 2;
 
     int vd = Mod::get()->getSettingValue<int64_t>("vert-distance");
     auto color = Mod::get()->getSettingValue<ccColor3B>("ui-color");
@@ -297,7 +302,7 @@ void PreviewFrame::reGridY(bool visible) {
         t->ignoreAnchorPointForPosition(false);
         t->setColor(color);
         t->setTag(514);
-        m_grid->addChild(t);
+        this->m_grid->addChild(t);
         this->hori.push_back(t);
 
         auto b = CCLayerColor::create(ccc4(255, 255, 255, visible * 255));
@@ -306,13 +311,13 @@ void PreviewFrame::reGridY(bool visible) {
         b->ignoreAnchorPointForPosition(false);
         b->setColor(color);
         b->setTag(514);
-        m_grid->addChild(b);
+        this->m_grid->addChild(b);
         this->hori.push_back(b);
-    }    
+    }
 }
 
 void PreviewFrame::helpTransition(bool in) {
-    for (auto b : CCArrayExt<CCLayerColor*>(m_border->getChildren()))
+    for (auto b : CCArrayExt<CCLayerColor*>(this->m_border->getChildren()))
         b->runAction(CCEaseExponentialOut::create(CCFadeTo::create(0.4, 255 * in)));
 
     if (Mod::get()->getSavedValue<bool>("snap"))
@@ -320,33 +325,33 @@ void PreviewFrame::helpTransition(bool in) {
 }
 
 void PreviewFrame::setGridVisibility(bool visible) {
-    for (auto v : vert)
-        v->runAction(CCEaseExponentialOut::create(CCFadeTo::create(0.4, visible * (240 - 96 * bool(v->getPositionX())))));   
-    for (auto h : hori)
-        h->runAction(CCEaseExponentialOut::create(CCFadeTo::create(0.4, visible * (240 - 96 * bool(h->getPositionY())))));   
+    for (auto v : this->vert)
+        v->runAction(CCEaseExponentialOut::create(CCFadeTo::create(0.4, visible * (240 - 96 * bool(v->getPositionX())))));
+    for (auto h : this->hori)
+        h->runAction(CCEaseExponentialOut::create(CCFadeTo::create(0.4, visible * (240 - 96 * bool(h->getPositionY())))));
 }
 
 bool PracticePreviewFrame::init() {
-    if (!PreviewFrame::init())
+    if (!this->PreviewFrame::init())
         return false;
 
     // target node
     // the practice button (sprite here)
     this->m_sprL = CCSprite::createWithSpriteFrameName("GJ_checkpointBtn_001.png");
-    m_sprL->setPositionX(-28.25f);
-    m_sprL->setOpacity(gm->m_practiceOpacity);
+    this->m_sprL->setPositionX(-28.25f);
+    this->m_sprL->setOpacity(gm->m_practiceOpacity);
 
     this->m_sprR = CCSprite::createWithSpriteFrameName("GJ_removeCheckBtn_001.png");
-    m_sprR->setPositionX(41.50f);
-    m_sprR->setOpacity(gm->m_practiceOpacity);
+    this->m_sprR->setPositionX(41.50f);
+    this->m_sprR->setOpacity(gm->m_practiceOpacity);
 
     this->m_target = CCSprite::create();
-    m_target->setPosition(gm->m_practicePos);
-    m_target->setContentSize(ccp(0.f, 0.f));
-    m_target->setID("target");
-    m_target->addChild(this->m_sprL);
-    m_target->addChild(this->m_sprR);
-    this->addChild(m_target);
+    this->m_target->setPosition(gm->m_practicePos);
+    this->m_target->setContentSize(ccp(0.f, 0.f));
+    this->m_target->setID("target");
+    this->m_target->addChild(this->m_sprL);
+    this->m_target->addChild(this->m_sprR);
+    this->addChild(this->m_target);
 
     return true;
 }
@@ -386,7 +391,7 @@ void PracticePreviewFrame::ccTouchEnded(CCTouch* touch, CCEvent* event) {
 
 void PracticePreviewFrame::helpTransition(bool in) {
     this->alphaNode(in * 255 * gm->m_practiceOpacity, 0.3);
-    PreviewFrame::helpTransition(in);
+    this->PreviewFrame::helpTransition(in);
 }
 
 void PracticePreviewFrame::placeNode(const CCPoint& pos) {
@@ -394,36 +399,36 @@ void PracticePreviewFrame::placeNode(const CCPoint& pos) {
 }
 
 void PracticePreviewFrame::alphaNode(GLubyte opacity, float d) {
-    for (auto child : CCArrayExt<CCSprite*>(m_target->getChildren()))
+    for (auto child : CCArrayExt<CCSprite*>(this->m_target->getChildren()))
         child->runAction(CCEaseExponentialOut::create(CCFadeTo::create(d, opacity)));
 }
 
 bool PlatformPreviewFrame::init(bool preview) {
-    if (!PreviewFrame::init())
+    if (!this->PreviewFrame::init())
         return false;
 
     this->current = Mod::get()->getSavedValue<bool>("dual");
     this->preview= preview;
     // target nodes
-    this->p1mNode = GJUINode::create(current ? gm->m_dpad2 : gm->m_dpad1);
-    p1mNode->setTag(current);
-    this->alphaNode(p1mNode, 0, 0);
-    this->addChild(p1mNode);
+    this->p1mNode = GJUINode::create(this->current ? gm->m_dpad2 : gm->m_dpad1);
+    this->p1mNode->setTag(this->current);
+    this->alphaNode(this->p1mNode, 0, 0);
+    this->addChild(this->p1mNode);
 
     this->p2mNode = GJUINode::create(gm->m_dpad3);
-    p2mNode->setTag(2);
-    this->alphaNode(p2mNode, 0, 0);
-    this->addChild(p2mNode);
+    this->p2mNode->setTag(2);
+    this->alphaNode(this->p2mNode, 0, 0);
+    this->addChild(this->p2mNode);
 
     this->p1jNode = GJUINode::create(gm->m_dpad4);
-    p1jNode->setTag(3);
-    this->alphaNode(p1jNode, 0, 0);
-    this->addChild(p1jNode);
+    this->p1jNode->setTag(3);
+    this->alphaNode(this->p1jNode, 0, 0);
+    this->addChild(this->p1jNode);
 
     this->p2jNode = GJUINode::create(gm->m_dpad5);
-    p2jNode->setTag(4);
-    this->alphaNode(p2jNode, 0, 0);
-    this->addChild(p2jNode);
+    this->p2jNode->setTag(4);
+    this->alphaNode(this->p2jNode, 0, 0);
+    this->addChild(this->p2jNode);
 
     return true;
 }
@@ -433,7 +438,7 @@ bool PlatformPreviewFrame::ccTouchBegan(CCTouch* touch, CCEvent* event) {
         return false;
 
     auto t = this->convertTouchToNodeSpace(touch);
-    
+
     if (this->preview) {
         auto s = this->getContentSize() / 2;
         if (t.x < s.width - 110 || t.x > s.width + 110 || t.y > s.height - 232)
@@ -449,19 +454,19 @@ bool PlatformPreviewFrame::ccTouchBegan(CCTouch* touch, CCEvent* event) {
 
     // single mode
     if (!this->current) {
-        auto r = p1mNode->m_rect;
+        auto r = this->p1mNode->m_rect;
         //log::debug("rect = {} {}", r.origin.x, r.origin.y);
-        r.origin = p1mNode->getPosition() - r.size / 2;
+        r.origin = this->p1mNode->getPosition() - r.size / 2;
         bool ret = r.containsPoint(t);
-        
+
         Signal().send(-100, ret ? 0 : -114);
         return ret;
     }
     // dual mode
-    auto r = this->getTargetNode(current)->m_rect;
-    r.origin = this->getTargetNode(current)->getPosition() - r.size / 2;
+    auto r = this->getTargetNode(this->current)->m_rect;
+    r.origin = this->getTargetNode(this->current)->getPosition() - r.size / 2;
     if (r.containsPoint(t)) {
-        Signal().send(-100, current);
+        Signal().send(-100, this->current);
         return true;
     } else for (auto tag = 1; tag < 5; tag ++) {
         if (tag == this->current)
@@ -482,16 +487,16 @@ bool PlatformPreviewFrame::ccTouchBegan(CCTouch* touch, CCEvent* event) {
 
 void PlatformPreviewFrame::ccTouchMoved(CCTouch* touch, CCEvent* event) {
     auto delta = touch->getDelta();
-    auto dest = this->getChildByTag(current)->getPosition() + delta / this->getScale();
-    this->getChildByTag(current)->setPosition(dest);
+    auto dest = this->getChildByTag(this->current)->getPosition() + delta / this->getScale();
+    this->getChildByTag(this->current)->setPosition(dest);
     PosSignal().send(false, dest);
 }
 
 void PlatformPreviewFrame::ccTouchEnded(CCTouch* touch, CCEvent* event) {
     auto delta = touch->getDelta();
-    auto dest = this->getChildByTag(current)->getPosition() + delta / this->getScale();
+    auto dest = this->getChildByTag(this->current)->getPosition() + delta / this->getScale();
     if (!Mod::get()->getSavedValue<bool>("snap")) {
-        this->getChildByTag(current)->setPosition(dest);
+        this->getChildByTag(this->current)->setPosition(dest);
         PosSignal().send(true, dest);
         return;
     }
@@ -499,13 +504,13 @@ void PlatformPreviewFrame::ccTouchEnded(CCTouch* touch, CCEvent* event) {
 
     int hd = Mod::get()->getSettingValue<int64_t>("hori-distance");
     int vd = Mod::get()->getSettingValue<int64_t>("vert-distance");
-    
+
     dest = ccp(c.width + hd * round((dest.x - c.width) / hd), c.height + vd * round((dest.y - c.height) / vd));
-    this->getChildByTag(current)->runAction(CCEaseExponentialOut::create(CCMoveTo::create(0.4, dest)));
+    this->getChildByTag(this->current)->runAction(CCEaseExponentialOut::create(CCMoveTo::create(0.4, dest)));
     PosSignal().send(true, dest);
 }
 
-int PlatformPreviewFrame::getCurrent() {
+int PlatformPreviewFrame::getCurrentTag() {
     return this->current;
 }
 
@@ -524,9 +529,9 @@ void PlatformPreviewFrame::switchDual() {
     this->alphaNode(this->p1jNode, this->current * gm->m_dpad4.m_opacity, 0.2 * (!this->preview));
     this->alphaNode(this->p2jNode, this->current * gm->m_dpad5.m_opacity, 0.2 * (!this->preview));
 
-    this->p2mNode->m_drawLines = current;
-    this->p1jNode->m_drawLines = current;
-    this->p2jNode->m_drawLines = current;
+    this->p2mNode->m_drawLines = this->current;
+    this->p1jNode->m_drawLines = this->current;
+    this->p2jNode->m_drawLines = this->current;
 }
 
 GJUINode* PlatformPreviewFrame::getTargetNode(int tag) {
@@ -549,13 +554,33 @@ void PlatformPreviewFrame::helpTransition(bool in) {
     this->p1jNode->m_drawLines = in && this->current;
     this->p2jNode->m_drawLines = in && this->current;
 
-    PreviewFrame::helpTransition(in);
+    this->PreviewFrame::helpTransition(in);
+}
+
+// GJUINode::updateButtonFrames() has no address in the bindings on iOS; this
+// is the same selection the game itself does (the three PBtn frames)
+static void refreshButtonFrames(GJUINode* node) {
+    auto cache = CCSpriteFrameCache::sharedSpriteFrameCache();
+    auto frameFor = [cache](char const* name) {
+        return cache->spriteFrameByName(name);
+    };
+
+    char const* first = node->m_modeB ? "PBtn_Arrow_001.png"
+        : (node->m_split || node->m_oneButton) ? "PBtn_Jump_001.png"
+        : "PBtn_Move_001.png";
+    if (node->m_firstSprite)
+        node->m_firstSprite->setDisplayFrame(frameFor(first));
+    if (node->m_secondSprite)
+        node->m_secondSprite->setDisplayFrame(frameFor(node->m_oneButton ? "PBtn_Jump_001.png" : "PBtn_Move_001.png"));
 }
 
 // update state
 void PlatformPreviewFrame::updateState(int tag, const UIButtonConfig &config, float d) {
     //log::debug("upstate tag = {}", tag);
-    this->updateState(static_cast<GJUINode*>(this->getChildByTag(tag)), config, d);
+    auto node = static_cast<GJUINode*>(this->getChildByTag(tag));
+    if (!node)
+        return;
+    this->updateState(node, config, d);
 }
 
 void PlatformPreviewFrame::updateState(GJUINode* node, const UIButtonConfig &config, float d) {
@@ -566,12 +591,17 @@ void PlatformPreviewFrame::updateState(GJUINode* node, const UIButtonConfig &con
     node->m_modeB = config.m_modeB;
     node->m_snap = config.m_snap;
     node->m_split = config.m_split;
-    
-    node->m_firstSprite->setVisible(!config.m_modeB);
-    if (!node->m_oneButton)
+    node->m_oneButton = config.m_oneButton;
+    node->m_player2 = config.m_player2;
+
+    // Mode B does not draw the button sprites at all in the vanilla editor:
+    // only the hitbox and the deadzone circle remain visible
+    if (node->m_firstSprite)
+        node->m_firstSprite->setVisible(!config.m_modeB);
+    if (node->m_secondSprite)
         node->m_secondSprite->setVisible(!config.m_modeB);
 
-    node->updateButtonFrames();
+    refreshButtonFrames(node);
 
     this->placeNode(node, config.m_player2 ? ccp(this->getContentWidth() - config.m_position.x, config.m_position.y) : config.m_position, d);
     this->scaleNode(node, config.m_scale, d);
@@ -619,7 +649,7 @@ void PlatformPreviewFrame::radiusNode(GJUINode* node, float r, float d) {
         return;
     node->m_radius = r;
     if (node->m_modeB) {
-        node->updateButtonFrames();
+        refreshButtonFrames(node);
         return;
     }
     float base = node->m_firstSprite->getContentWidth() / 2;
@@ -628,7 +658,7 @@ void PlatformPreviewFrame::radiusNode(GJUINode* node, float r, float d) {
 }
 
 bool SlotFrame::init(int nametag) {
-    if (!CCMenu::init())
+    if (!this->CCMenu::init())
         return false;
 
     this->setContentSize(ccp(360.f, 70.f));
@@ -682,9 +712,6 @@ bool SlotFrame::init(int nametag) {
     this->loadBtn->setColor(color);
     this->addChild(this->loadBtn);
 
-    if (Mod::get()->getSettingValue<bool>("dont-crash"))
-        return true;
-
 
     this->m_radio = SettingChangedEventV3(Mod::get(), "ui-color").listen([this] (std::shared_ptr<SettingV3> setting) -> ListenerResult {
         auto color = Mod::get()->getSettingValue<ccColor3B>("ui-color");
@@ -704,21 +731,24 @@ bool SlotFrame::init(int nametag) {
     return true;
 }
 
-void SlotFrame::parseSingleBtn(UIButtonConfig &config, std::string raw) {
-    if (raw == "") {
-        this->real = false;
-        return;
-    }
-    // regex
+std::string dumpButtonConfig(UIButtonConfig const &config) {
+    return fmt::format("{},{},{},{},{},{}",
+        config.m_width, config.m_height, config.m_scale, config.m_opacity, config.m_position.x, config.m_position.y)
+        + (config.m_oneButton ? "" : fmt::format(",{},{},{},{},{}",
+        int(config.m_modeB), config.m_deadzone, config.m_radius, int(config.m_snap), int(config.m_split)));
+}
+
+bool loadButtonConfig(UIButtonConfig &config, std::string const &raw) {
+    if (raw.empty())
+        return false;
+
     std::regex pt(config.m_oneButton ? R"w(^(\d+),(\d+),(\d+.?\d*),(\d+),(-?\d+.?\d*),(-?\d+.?\d*)$)w"
         : R"w(^(\d+),(\d+),(\d+.?\d*),(\d+),(-?\d+.?\d*),(-?\d+.?\d*),([01]),(\d+.?\d*),(\d+.?\d*),([01]),([01])$)w");
     std::smatch match;
 
-    this->real = std::regex_match(raw, match, pt);
-    if (!this->real)
-        return;
+    if (!std::regex_match(raw, match, pt))
+        return false;
 
-    // data fill to be fixed
     config.m_width = numFromString<int>(match.str(1)).unwrapOrDefault();
     config.m_height = numFromString<int>(match.str(2)).unwrapOrDefault();
     config.m_scale = numFromString<float>(match.str(3)).unwrapOrDefault();
@@ -731,13 +761,15 @@ void SlotFrame::parseSingleBtn(UIButtonConfig &config, std::string raw) {
         config.m_snap = numFromString<int>(match.str(10)).unwrapOrDefault();
         config.m_split = numFromString<int>(match.str(11)).unwrapOrDefault();
     }
+    return true;
+}
+
+void SlotFrame::parseSingleBtn(UIButtonConfig &config, std::string raw) {
+    this->real = loadButtonConfig(config, raw);
 }
 
 std::string SlotFrame::dumpSingleBtn(UIButtonConfig const &config) {
-    return fmt::format("{},{},{},{},{},{}",
-        config.m_width, config.m_height, config.m_scale, config.m_opacity, config.m_position.x, config.m_position.y)
-        + (config.m_oneButton ? "" : fmt::format(",{},{},{},{},{}",
-        int(config.m_modeB), config.m_deadzone, config.m_radius, int(config.m_snap), int(config.m_snap)));
+    return dumpButtonConfig(config);
 }
 
 void SlotFrame::parse() {
@@ -772,15 +804,15 @@ void SlotFrame::refreshDescLabel() {
         "P2M p={},{} w={} h={} s={} o={} m={} dz={} r={} sn={} sp={}\n"
         "P1J p={},{} w={} h={} s={} o={}\n"
         "P2J p={},{} w={} h={} s={} o={}",
-        numToString<float>(p1m.m_position.x, 2), numToString<float>(p1m.m_position.y, 2), p1m.m_width, p1m.m_height, p1m.m_scale, p1m.m_opacity,
-        p1m.m_modeB, p1m.m_deadzone, p1m.m_radius, p1m.m_snap, p1m.m_split,
-        numToString<float>(p2m.m_position.x, 2), numToString<float>(p2m.m_position.y, 2), p2m.m_width, p2m.m_height, p2m.m_scale, p2m.m_opacity,
-        p2m.m_modeB, p2m.m_deadzone, p2m.m_radius, p2m.m_snap, p2m.m_split,
-        numToString<float>(p1j.m_position.x, 2), numToString<float>(p1j.m_position.y, 2), p1j.m_width, p1j.m_height, p1j.m_scale, p1j.m_opacity,
-        numToString<float>(p2j.m_position.x, 2), numToString<float>(p2j.m_position.y, 2), p2j.m_width, p2j.m_height, p2j.m_scale, p2j.m_opacity
+        numToString<float>(this->p1m.m_position.x, 2), numToString<float>(this->p1m.m_position.y, 2), this->p1m.m_width, this->p1m.m_height, this->p1m.m_scale, this->p1m.m_opacity,
+        this->p1m.m_modeB, this->p1m.m_deadzone, this->p1m.m_radius, this->p1m.m_snap, this->p1m.m_split,
+        numToString<float>(this->p2m.m_position.x, 2), numToString<float>(this->p2m.m_position.y, 2), this->p2m.m_width, this->p2m.m_height, this->p2m.m_scale, this->p2m.m_opacity,
+        this->p2m.m_modeB, this->p2m.m_deadzone, this->p2m.m_radius, this->p2m.m_snap, this->p2m.m_split,
+        numToString<float>(this->p1j.m_position.x, 2), numToString<float>(this->p1j.m_position.y, 2), this->p1j.m_width, this->p1j.m_height, this->p1j.m_scale, this->p1j.m_opacity,
+        numToString<float>(this->p2j.m_position.x, 2), numToString<float>(this->p2j.m_position.y, 2), this->p2j.m_width, this->p2j.m_height, this->p2j.m_scale, this->p2j.m_opacity
     ) : fmt::format("p={},{} w={} h={} s={} o={} m={} dz={} r={} sn={} sp={}\njL={}",
-        numToString<float>(p1m.m_position.x, 2), numToString<float>(p1m.m_position.y, 2), p1m.m_width, p1m.m_height, p1m.m_scale, p1m.m_opacity,
-        p1m.m_modeB, p1m.m_deadzone, p1m.m_radius, p1m.m_snap, p1m.m_split, this->jumpL
+        numToString<float>(this->p1m.m_position.x, 2), numToString<float>(this->p1m.m_position.y, 2), this->p1m.m_width, this->p1m.m_height, this->p1m.m_scale, this->p1m.m_opacity,
+        this->p1m.m_modeB, this->p1m.m_deadzone, this->p1m.m_radius, this->p1m.m_snap, this->p1m.m_split, this->jumpL
     );
     this->descLabel = CCLabelBMFont::create(str.c_str(), "chatFont.fnt");
     this->descLabel->setPosition(pos);
@@ -813,7 +845,7 @@ void SlotFrame::setDualStatus(bool dual) {
         this->jumpL = false;
 
     // refresh raw string pointer
-    gd::string* s[3] = {
+    std::string* s[3] = {
         this->dual ? &gm->m_dpadLayoutDual1 : &gm->m_dpadLayout1,
         this->dual ? &gm->m_dpadLayoutDual2 : &gm->m_dpadLayout2,
         this->dual ? &gm->m_dpadLayoutDual3 : &gm->m_dpadLayout3
@@ -841,15 +873,15 @@ void SlotFrame::onPreview(CCObject*) {
     Signal().send(1919, this->real * this->getTag());
     if (!this->real)
         return;
-    
-    this->showing = true;    
+
+    this->showing = true;
     // background
     this->bg->stopAllActions();
     this->bg->runAction(CCEaseExponentialOut::create(CCMoveTo::create(
         0.2, ccp(0.f, -this->getPositionY()))));
-    this->bg->runAction(CCEaseExponentialOut::create(CCScaleTo::create(0.4, size.width / 360.f, size.height / 70.f)));
+    this->bg->runAction(CCEaseExponentialOut::create(CCScaleTo::create(0.4, this->size.width / 360.f, this->size.height / 70.f)));
     this->bg->runAction(CCEaseExponentialOut::create(CCFadeTo::create(0.4, 0)));
-    
+
     // title label
     this->titleLabel->stopAllActions();
     this->titleLabel->runAction(CCEaseExponentialOut::create(CCMoveTo::create(
@@ -912,23 +944,23 @@ void SlotFrame::resume() {
 void SlotFrame::onSave(CCObject*) {
     this->real = true;
 
-    log::debug("will write this->raw #{} {} = {}", getTag(), this->dual, gm->m_dpadLayoutDual1);
+    log::debug("will write this->raw #{} {} = {}", this->getTag(), this->dual, gm->m_dpadLayoutDual1);
     if (this->dual) {
         this->p1m = gm->m_dpad2;
         this->p2m = gm->m_dpad3;
         this->p1j = gm->m_dpad4;
         this->p2j = gm->m_dpad5;
         *this->raw = fmt::format("{};{};{};{}",
-            dumpSingleBtn(this->p1m), dumpSingleBtn(this->p2m),
-            dumpSingleBtn(this->p1j), dumpSingleBtn(this->p2j)
+            this->dumpSingleBtn(this->p1m), this->dumpSingleBtn(this->p2m),
+            this->dumpSingleBtn(this->p1j), this->dumpSingleBtn(this->p2j)
         );
     } else {
         this->p1m = gm->m_dpad1;
         this->jumpL = gm->getGameVariable("0113");
-        *this->raw = fmt::format("{};{}", dumpSingleBtn(this->p1m), int(this->jumpL));    
+        *this->raw = fmt::format("{};{}", this->dumpSingleBtn(this->p1m), int(this->jumpL));
     }
 
-    log::debug("written this->raw #{} {} = {}", getTag(), this->dual, gm->m_dpadLayoutDual1);
+    log::debug("written this->raw #{} {} = {}", this->getTag(), this->dual, gm->m_dpadLayoutDual1);
     this->refreshDescLabel();
     Signal().send(94, this->getTag() + this->showing * 3);
 }
@@ -938,7 +970,7 @@ void SlotFrame::onApply(CCObject*) {
         gm->m_dpad2 = this->p1m;
         gm->m_dpad3 = this->p2m;
         gm->m_dpad4 = this->p1j;
-        gm->m_dpad5 = this->p2j;        
+        gm->m_dpad5 = this->p2j;
     } else {
         gm->m_dpad1 = this->p1m;
         gm->setGameVariable("0113", this->jumpL);
